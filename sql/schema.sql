@@ -177,6 +177,7 @@ as $$
         from transactions t
         where t.tx_type = 'TRANSFER'
           and t.src_account_id = seed
+          and max_hops >= 1
         union all
         select
             t.dst_account_id,
