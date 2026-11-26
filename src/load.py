@@ -43,17 +43,6 @@ def main():
             "insert into rule_parameters (param_name, param_value) values (%s, %s)",
             list(RULE_PARAMETERS),
         )
-        cur.execute(
-            """
-            insert into undirected_transfer (a, b)
-            select distinct
-                least(src_account_id, dst_account_id),
-                greatest(src_account_id, dst_account_id)
-            from transactions
-            where tx_type = 'TRANSFER'
-              and src_account_id <> dst_account_id
-            """
-        )
         cur.execute("analyze")
     conn.commit()
     conn.close()
