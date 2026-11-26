@@ -143,6 +143,29 @@ create table undirected_transfer (
     check (a < b)
 );
 
+create or replace function add_undirected_transfer_edges()
+returns trigger
+language plpgsql
+as $$
+begin
+    insert into undirected_transfer (a, b)
+    select distinct
+        least(t.src_account_id, t.dst_account_id),
+        greatest(t.src_account_id, t.dst_account_id)
+    from inserted_transactions t
+    where t.tx_type = 'TRANSFER'
+    on conflict (a, b) do nothing;
+
+    return null;
+end;
+$$;
+
+create trigger maintain_undirected_transfer
+after insert on transactions
+referencing new table as inserted_transactions
+for each statement
+execute function add_undirected_transfer_edges();
+
 create view transfer_edges as
 select
     tx_id,
