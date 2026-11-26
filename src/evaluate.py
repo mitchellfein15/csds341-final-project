@@ -65,6 +65,42 @@ join ground_truth g
 where a.rule_name = 'shared_device'
 """
 
+FPR_BY_SUBJECT = """
+with subjects as (
+    select 'account'::text as subject_type, account_id as subject_id
+    from accounts
+    union all
+    select 'device'::text, device_id
+    from devices
+),
+benign_subjects as (
+    select s.subject_type, s.subject_id
+    from subjects s
+    where not exists (
+        select 1
+        from ground_truth g
+        where g.entity_type = s.subject_type
+          and g.entity_id = s.subject_id
+          and g.pattern <> %(benign)s
+    )
+),
+flagged_subjects as (
+    select distinct subject_type, subject_id
+    from alerts
+)
+select
+    t.subject_type,
+    count(f.subject_id) as benign_flagged,
+    count(b.subject_id) as benign_total
+from (values ('account'), ('device')) as t(subject_type)
+left join benign_subjects b on b.subject_type = t.subject_type
+left join flagged_subjects f
+  on f.subject_type = b.subject_type
+ and f.subject_id = b.subject_id
+group by t.subject_type
+order by t.subject_type
+"""
+
 
 def main():
     conn = connect()
@@ -75,6 +111,8 @@ def main():
         by_rule = cur.fetchall()
         cur.execute(BENIGN_HITS, {"benign": BENIGN_PATTERN})
         benign_hits = cur.fetchone()[0]
+        cur.execute(FPR_BY_SUBJECT, {"benign": BENIGN_PATTERN})
+        fpr_by_subject = cur.fetchall()
         cur.execute(
             """
             select pattern, count(distinct scenario_id)
@@ -118,7 +156,13 @@ def main():
         alert_rows.append(
             (rule_name, alerts, true_positives, false_positives, precision)
         )
-    fpr = fp_total / alerts_total if alerts_total else 0
+    fpr_lines = []
+    for subject_type, benign_flagged, benign_total in fpr_by_subject:
+        rate = f"{benign_flagged / benign_total:.2%}" if benign_total else "N/A"
+        fpr_lines.append(
+            f"{subject_type.capitalize()} false-positive rate: "
+            f"{benign_flagged}/{benign_total} = {rate}"
+        )
 
     lines = [
         f"Planted fraud scenarios: {total}",
@@ -134,7 +178,8 @@ def main():
             "",
             f"Scenario detection rate (any alert on a member): {detected_any}/{total} = {detected_any / total:.1%}",
             f"Scenario detection rate (every expected rule fired): {detected_targeted}/{total} = {detected_targeted / total:.1%}",
-            f"Alerts: {alerts_total}. False positives: {fp_total}. False-positive rate: {fpr:.1%}.",
+            f"Alerts: {alerts_total}. Alerts on benign subjects: {fp_total}.",
+            *fpr_lines,
             f"Shared-device alerts on benign multi-account devices: {benign_hits}.",
             "",
             "A false positive is an alert whose account or device is not a member of a planted fraud scenario. Benign device sharing is recorded in ground_truth and is not treated as fraud.",
