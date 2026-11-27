@@ -108,21 +108,59 @@ with connect() as conn:
 evidence_by_id = {row["alert_id"]: row.pop("evidence") for row in alerts}
 
 st.caption(f"{len(alerts)} alerts for this rule")
-st.dataframe(
-    alerts,
-    hide_index=True,
-    column_config={
-        "alert_id": "Alert ID",
-        "subject_type": "Subject Type",
-        "subject_id": "Subject ID",
-        "score": "Score",
-        "window_start": "Window Start",
-        "window_end": "Window End",
-    },
-)
+from datetime import timezone
+
+score_labels = {
+    "high_frequency": "Outgoing Transactions in One Hour",
+    "structuring": "Transfers in the Flagged Amount Range",
+    "cycle": "Largest Transfer in the Cycle ($)",
+    "fan_in": "Number of Senders",
+    "shared_device": "Accounts Using Device",
+    "rapid_cashout": "Withdrawal Amount ($)",
+    "unusual_amount": "Transaction Amount ($)",
+    "dense_group": "Transfer Partner Connectivity (%)",
+}
+
+score_label = score_labels.get(selected_rule, "Rule Score")
+table_rows = []
+
+for alert in alerts:
+    score = alert["score"]
+
+    if selected_rule == "dense_group":
+        score = float(score) * 100
+    elif selected_rule in ("fan_in", "shared_device", "high_frequency", "structuring"):
+        score = int(score)
+
+    row = {
+        "Alert ID": alert["alert_id"],
+        "Subject Type": alert["subject_type"].title(),
+        "Subject ID": alert["subject_id"],
+        score_label: score,
+    }
+
+    for field, heading in (
+        ("window_start", "Window Start (UTC)"),
+        ("window_end", "Window End (UTC)"),
+    ):
+        timestamp = alert[field]
+        if timestamp is not None:
+            row[heading] = timestamp.astimezone(timezone.utc).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+
+    table_rows.append(row)
+
+if selected_rule == "dense_group":
+    st.caption("This rule examines transfer relationships across the full dataset.")
+else:
+    st.caption("Alert window times are shown in Coordinated Universal Time (UTC).")
+
+st.dataframe(table_rows, hide_index=True)
 
 if not alerts:
     st.stop()
+
 
 st.subheader("Investigate an alert")
 
