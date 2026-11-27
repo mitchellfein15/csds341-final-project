@@ -4,6 +4,7 @@ from src.sqlutil import connect
 
 st.set_page_config(page_title="Fraud Investigation", layout="wide")
 
+# Each rule has a display name, an explanation, and a heading for its score
 RULES = {
     "fan_in": (
         "Transfers from multiple senders",
@@ -164,7 +165,10 @@ def show_transactions(transactions, account_id, *, balances=False):
         row["Transaction ID"] = identifier(tx["tx_id"])
         rows.append(row)
 
-    show_table(rows, "No matching transactions were found.")
+    if rows:
+        st.dataframe(rows, hide_index=True, height="content")
+    else:
+        st.info("No matching transactions were found.")
 
 
 def show_evidence(evidence, rule):
@@ -235,6 +239,7 @@ def show_shared_device(alert):
         """,
         (device,),
     )
+
     rows = [
         {
             "Account ID": identifier(row["account_id"]),
@@ -457,26 +462,34 @@ show_start = any(alert["window_start"] is not None for alert in alerts)
 show_end = any(alert["window_end"] is not None for alert in alerts)
 
 queue_rows = []
-for alert in alerts:
-    score = alert["score"]
-    if selected_rule in count_rules:
-        score = int(score)
-    elif selected_rule == "dense_group":
-        score = round(float(score) * 100, 2)
-    else:
-        score = float(score)
 
-    row = {
-        "Alert ID": alert["alert_id"],
-        "Subject Type": alert["subject_type"].title(),
-        "Subject ID": alert["subject_id"],
-        score_heading: score,
-    }
-    if show_start:
-        row["Window Start (UTC)"] = format_utc(alert["window_start"])
-    if show_end:
-        row["Window End (UTC)"] = format_utc(alert["window_end"])
-    queue_rows.append(row)
+for alert in alerts:
+    score = alert["score"]
+    if selected_rule in count_rules:
+        score = int(score)
+    elif selected_rule == "dense_group":
+        score = round(float(score) * 100, 2)
+    else:
+        score = float(score)
+
+    row = {
+        "Alert ID": alert["alert_id"],
+        "Subject Type": alert["subject_type"].title(),
+        "Subject ID": alert["subject_id"],
+        score_heading: score,
+    }
+
+    if selected_rule == "fan_in":
+        evidence = alert["evidence"] or {}
+        row["Window Start (UTC)"] = format_utc(evidence.get("first_ts"))
+        row["Window End (UTC)"] = format_utc(evidence.get("last_ts"))
+    else:
+        if show_start:
+            row["Window Start (UTC)"] = format_utc(alert["window_start"])
+        if show_end:
+            row["Window End (UTC)"] = format_utc(alert["window_end"])
+
+    queue_rows.append(row)
 
 if selected_rule == "dense_group":
     st.caption("Connectivity is measured across the full transfer graph.")
@@ -504,17 +517,98 @@ selected_id = st.selectbox(
 )
 selected_alert = alerts_by_id[selected_id]
 evidence = selected_alert["evidence"] or {}
+subject = selected_alert["subject_id"]
+start = selected_alert["window_start"]
+end = selected_alert["window_end"]
 
-if selected_rule == "fan_in" and {"distinct_sources", "total_amount"} <= evidence.keys():
-    st.write(
-        f"This account received **{money(evidence['total_amount'])}** "
-        f"from **{evidence['distinct_sources']} distinct senders**."
-    )
-elif selected_rule == "shared_device" and "account_count" in evidence:
-    st.write(f"This device was used by **{evidence['account_count']} different accounts**.")
+if selected_rule == "fan_in":
+    st.write(
+        f"Account **{subject}** received **{money(evidence['total_amount'])}** "
+        f"from **{evidence['distinct_sources']} distinct senders**. "
+        f"The first qualifying transfer arrived on "
+        f"**{format_utc(evidence['first_ts'])}** and the last arrived on "
+        f"**{format_utc(evidence['last_ts'])}**. "
+        "Compare the sender and device on each row below to see whether "
+        "different accounts used the same device."
+    )
 
-st.subheader("Recorded evidence")
-show_evidence(evidence, selected_rule)
+elif selected_rule == "shared_device":
+    st.write(
+        f"Device **{subject}** was used by **{evidence['account_count']} "
+        "distinct accounts**. Each row below represents one of those accounts "
+        "and shows how many times it used the device, when it first appeared "
+        "on the device, and when it was last seen."
+    )
+
+elif selected_rule == "high_frequency":
+    st.write(
+        f"Account **{subject}** made **{evidence['tx_count']} outgoing "
+        f"transactions** during the clock hour beginning **{format_utc(start)}**. "
+        "The rule counts every outgoing transaction during that hour, "
+        "so payments and cash withdrawals both contribute to the total."
+    )
+
+elif selected_rule == "structuring":
+    parameters = query(
+        """
+        SELECT param_name, param_value
+        FROM rule_parameters
+        WHERE param_name IN ('structuring_low', 'structuring_high')
+        """
+    )
+    limits = {row["param_name"]: row["param_value"] for row in parameters}
+    hours = (end - start).total_seconds() / 3600
+
+    st.write(
+        f"Account **{subject}** sent **{evidence['tx_count']} transfers** "
+        f"totaling **{money(evidence['total_amount'])}** in a **{hours:g}-hour "
+        f"window**. Individual transfers ranged from "
+        f"**{money(evidence['min_amount'])}** to **{money(evidence['max_amount'])}**. "
+        f"The rule counts transfers of at least **{money(limits['structuring_low'])}** "
+        f"and strictly below **{money(limits['structuring_high'])}**."
+    )
+
+elif selected_rule == "rapid_cashout":
+    st.write(
+        f"Account **{subject}** received **{evidence['inbound_count']} "
+        f"qualifying incoming transfers** totaling **{money(evidence['inbound_amount'])}**. "
+        f"It then withdrew **{money(evidence['cashout_amount'])}** on "
+        f"**{format_utc(end)}**, leaving a balance of "
+        f"**{money(evidence['balance_after'])}**."
+    )
+
+elif selected_rule == "unusual_amount":
+    st.write(
+        f"Account **{subject}** was flagged for a "
+        f"**{activity_name(evidence['tx_type']).lower()}** of "
+        f"**{money(evidence['amount'])}**. Its median transaction amount was "
+        f"**{money(evidence['account_median'])}**. The row below identifies "
+        "the transaction and shows how it changed the account balance."
+    )
+
+elif selected_rule == "cycle":
+    members = evidence["members"]
+    amounts = evidence["amounts"]
+    st.write(
+        f"Account **{subject}** participated in a three-transfer loop. "
+        f"Account **{members[0]}** sent **{money(amounts[0])}** to **{members[1]}**, "
+        f"which sent **{money(amounts[1])}** to **{members[2]}**. "
+        f"The final transfer sent **{money(amounts[2])}** back to **{members[0]}**, "
+        "closing the loop."
+    )
+
+elif selected_rule == "dense_group":
+    degree = int(evidence["degree"])
+    clustering = float(evidence["clustering"])
+    possible_pairs = degree * (degree - 1) // 2
+
+    st.write(
+        f"Account **{subject}** exchanged money with **{degree} distinct "
+        f"transfer partners**. Among those partners there were "
+        f"**{possible_pairs} possible pairs**, and **{clustering:.1%}** "
+        "of those pairs also exchanged money directly. The table below "
+        "shows which partners were connected."
+    )
 
 detail_views = {
     "fan_in": show_fan_in,
