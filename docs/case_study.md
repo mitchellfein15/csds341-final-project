@@ -85,21 +85,26 @@ where src_account_id = 46161
 order by ts desc
 limit 25;
 
-select counterparty_account_id, tx_count, total_amount
-from (
-    select dst_account_id as counterparty_account_id, count(*) as tx_count, sum(amount) as total_amount
+with flows as (
+    select dst_account_id as counterparty_account_id, amount
     from transactions
     where src_account_id = 46161
-      and dst_account_id is not null
-    group by dst_account_id
+      and tx_type = 'TRANSFER'
+
     union all
-    select src_account_id, count(*), sum(amount)
+
+    select src_account_id as counterparty_account_id, amount
     from transactions
     where dst_account_id = 46161
-      and src_account_id is not null
-    group by src_account_id
-) flows
-order by total_amount desc
+      and tx_type = 'TRANSFER'
+)
+select
+    counterparty_account_id,
+    count(*) as tx_count,
+    sum(amount) as total_amount
+from flows
+group by counterparty_account_id
+order by total_amount desc, counterparty_account_id
 limit 20;
 
 select
@@ -145,16 +150,16 @@ tx_id  | ts                        | tx_type  | amount   | src_account_id | dst_
 ```
 counterparty_account_id | tx_count | total_amount
 ------------------------+----------+-------------
-46027                   | 1        | 2500.00     
 319                     | 1        | 2500.00     
 853                     | 1        | 2500.00     
 2741                    | 1        | 2500.00     
 8048                    | 1        | 2500.00     
-39454                   | 1        | 2500.00     
-41322                   | 1        | 2500.00     
 19604                   | 1        | 2500.00     
 36381                   | 1        | 2500.00     
 38713                   | 1        | 2500.00     
+39454                   | 1        | 2500.00     
+41322                   | 1        | 2500.00     
+46027                   | 1        | 2500.00     
 ... 2 more rows
 ```
 
@@ -306,7 +311,9 @@ Planted fraud scenarios: 30
 
 Scenario detection rate (any alert on a member): 30/30 = 100.0%
 Scenario detection rate (every expected rule fired): 30/30 = 100.0%
-Alerts: 194. False positives: 0. False-positive rate: 0.0%.
+Alerts: 194. Alerts on benign subjects: 0.
+Account false-positive rate: 0/62354 = 0.00%
+Device false-positive rate: 0/40000 = 0.00%
 Shared-device alerts on benign multi-account devices: 0.
 
 A false positive is an alert whose account or device is not a member of a planted fraud scenario. Benign device sharing is recorded in ground_truth and is not treated as fraud.
@@ -335,15 +342,15 @@ Each time is the median execution time of five `EXPLAIN (ANALYZE, BUFFERS)` runs
 
 | Query | Before (ms) | Plan before | After (ms) | Plan after |
 | --- | ---: | --- | ---: | --- |
-| recent_outgoing | 23.69 | seq scan | 0.06 | index scan |
-| inbound_transfers | 33.63 | seq scan | 0.02 | index scan |
-| device_cohort | 4.12 | seq scan | 0.04 | index scan |
-| payments_one_day | 25.93 | seq scan | 1.99 | index scan |
-| amount_band | 51.97 | seq scan | 64.52 | seq scan |
+| recent_outgoing | 32.26 | seq scan | 0.03 | index scan |
+| inbound_transfers | 35.77 | seq scan | 0.04 | index scan |
+| device_cohort | 4.60 | seq scan | 0.04 | index scan |
+| payments_one_day | 28.62 | seq scan | 3.10 | index scan |
+| amount_band | 54.27 | seq scan | 76.00 | seq scan |
 | alerts_for_account | 0.04 | seq scan | 0.04 | seq scan |
-| money_flow_3 | 92.58 | seq scan | 0.09 | index scan |
-| cycles_touching_account | 35.27 | seq scan | 30.05 | mixed |
-| alert_queue | 0.11 | seq scan | 0.18 | seq scan |
+| money_flow_3 | 108.93 | seq scan | 0.09 | index scan |
+| cycles_touching_account | 39.88 | seq scan | 34.11 | mixed |
+| alert_queue | 0.14 | seq scan | 0.15 | seq scan |
 
 `recent_outgoing`, `inbound_transfers`, and `device_cohort` are the access paths the secondary indexes were built for. `payments_one_day` can use `(tx_type, ts)`. `amount_band` filters on amount, which is not indexed, so it stays a sequential scan. `alerts_for_account` and `alert_queue` run against the small alert table, where a sequential scan can still be cheaper than an index. `money_flow_3` and `cycles_touching_account` are the graph-shaped investigation queries.
 
@@ -367,9 +374,9 @@ Directed transfer rows loaded: 67441. Undirected pairs: 67400.
 
 | Question | SQL median (ms) | NetworkX median (ms) | Result |
 | --- | ---: | ---: | --- |
-| Accounts within 3 directed hops | 1.95 | 0.01 | same set (5 entities) |
-| Similar-amount 3-cycles | 18.44 | 0.08 | same set (5 entities) |
-| Dense transfer neighborhoods | 387.92 | 576.39 | same set (20 entities) |
+| Accounts within 3 directed hops | 1.65 | 0.02 | same set (5 entities) |
+| Similar-amount 3-cycles | 25.83 | 0.16 | same set (5 entities) |
+| Dense transfer neighborhoods | 449.18 | 686.94 | same set (20 entities) |
 
 Reachability and the 3-cycle filter touch a small neighborhood, so NetworkX is quicker once the edges sit in memory; the SQL function still has to enter the executor. Dense groups walk the whole transfer graph. Here the indexed `undirected_transfer` table is the faster of the two, and it returns the same accounts as `networkx.clustering`. The large SQL win on a selective lookup is the indexed money-flow query in the index study, not this whole-graph pass.
 
