@@ -2,7 +2,107 @@ from datetime import datetime, timezone
 import streamlit as st
 from src.sqlutil import connect
 
-st.set_page_config(page_title="Fraud Investigation", layout="wide")
+st.set_page_config(page_title="FraudGraph", layout="wide")
+
+st.markdown("""
+<style>
+    .block-container {
+        max-width: 1350px;
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+    }
+
+    h1 {
+        font-weight: 750;
+        letter-spacing: -1.5px;
+    }
+
+    h2, h3 {
+        font-weight: 650;
+        letter-spacing: -0.5px;
+    }
+
+    div[data-testid="stDataFrame"] {
+        border: 1px solid #ddd4c8;
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+    div.stButton > button {
+        border-radius: 8px;
+        font-weight: 600;
+        min-height: 42px;
+    }
+
+    hr {
+        border-color: #ddd4c8;
+    }
+    
+    .dashboard-metric {
+    background: #fffdfb;
+    border: 1px solid #ddd4c8;
+    border-top: 3px solid #8f2d2d;
+    border-radius: 12px;
+    padding: 18px 22px;
+    min-height: 115px;
+    box-sizing: border-box;
+    }
+
+    .metric-label {
+    font-size: 14px;
+    color: #6b655c;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    }
+
+    .metric-value {
+    font-size: 36px;
+    font-weight: 700;
+    color: #1c1917;
+    margin-top: 6px;
+    }
+
+    [class*="st-key-rulecard_"] {
+    background: #fffdfb;
+    border: 2px solid #ddd4c8;
+    border-radius: 12px;
+    padding: 16px;
+    height: 210px;
+    box-sizing: border-box;
+    }
+
+    [class*="st-key-rulecard_active_"] {
+    background: #f8ecec;
+    border: 2px solid #8f2d2d;
+    }
+
+    .rule-card-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 16px;
+    font-weight: 700;
+    gap: 8px;
+    }
+
+    .rule-count {
+    color: #8f2d2d;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    }
+
+    .rule-description {
+    color: #5e584f;
+    font-size: 14px;
+    line-height: 1.5;
+    height: 85px;
+    margin-top: 10px;
+    }
+
+</style>
+""", unsafe_allow_html=True)
 
 # Each rule has a display name, an explanation, and a heading for its score
 RULES = {
@@ -402,44 +502,134 @@ def show_dense_group(alert):
     ]
     show_table(rows, "No transfers were found between the partner accounts.")
 
+# Dashboard overview
+stats = query("""
+    SELECT
+        (SELECT COUNT(*) FROM accounts) AS accounts,
+        (SELECT COUNT(*) FROM transactions) AS transactions,
+        (SELECT COUNT(*) FROM alerts) AS alerts
+""")[0]
 
-# Page header
-alert_count = query("SELECT count(*) AS total FROM alerts")[0]["total"]
-title_col, count_col = st.columns([3, 1])
+st.title("FraudGraph")
+st.caption("Transaction Risk & Investigation Dashboard")
 
-with title_col:
-    st.title("Fraud Investigation")
-    st.caption("Choose an activity, select an alert, and follow the supporting evidence.")
+metrics = [
+    ("Total Accounts", stats["accounts"]),
+    ("Transactions Monitored", stats["transactions"]),
+    ("Total Alerts", stats["alerts"]),
+    ("Detection Rules", len(RULES)),
+]
 
-with count_col:
-    st.markdown(
-        f'<div style="font-size:20px;font-weight:600">Total alerts</div>'
-        f'<div style="font-size:64px;font-weight:700;line-height:1.1">{alert_count:,}</div>',
-        unsafe_allow_html=True,
-    )
+for col, (label, value) in zip(st.columns(4), metrics):
+    with col:
+        st.markdown(
+            f"""
+            <div class="dashboard-metric">
+                <div class="metric-label">{label}</div>
+                <div class="metric-value">{value:,}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 st.divider()
-st.header("Alert queue")
 
-available_rules = {
-    row["rule_name"] for row in query("SELECT DISTINCT rule_name FROM alerts")
+# Detection rule navigation
+st.header("Select an activity to investigate")
+st.caption("Choose a detection rule to examine its alerts.")
+
+rule_counts = {
+    row["rule_name"]: row["alert_count"]
+    for row in query("""
+        SELECT rule_name, COUNT(*) AS alert_count
+        FROM alerts
+        GROUP BY rule_name
+    """)
 }
+
+available_rules = set(rule_counts)
+
 if not available_rules:
-    st.info("The alert queue is empty.")
-    st.stop()
+    st.info("The alert queue is empty.")
+    st.stop()
 
-# Keep the presentation case first when that rule has alerts.
-ordered_rules = [rule for rule in RULES if rule in available_rules]
-ordered_rules.extend(sorted(available_rules.difference(RULES)))
+ordered_rules = [
+    rule for rule in RULES if rule in available_rules
+]
 
-selected_rule = st.selectbox(
-    "Which activity would you like to investigate?",
-    ordered_rules,
-    format_func=lambda rule: rule_info(rule)[0],
+ordered_rules.extend(
+    sorted(available_rules.difference(RULES))
 )
+
+rule_names = {
+    "fan_in": "Fan-in",
+    "shared_device": "Shared Device",
+    "rapid_cashout": "Rapid Cash-out",
+    "high_frequency": "High Frequency",
+    "unusual_amount": "Unusual Amount",
+    "structuring": "Structuring",
+    "cycle": "Transfer Cycles",
+    "dense_group": "Dense Groups",
+}
+
+if st.session_state.get("dashboard_rule") not in ordered_rules:
+    st.session_state.dashboard_rule = ordered_rules[0]
+
+
+def select_rule(rule):
+    st.session_state.dashboard_rule = rule
+
+
+for start in range(0, len(ordered_rules), 4):
+    columns = st.columns(4)
+
+    for col, rule in zip(
+        columns, ordered_rules[start:start + 4]
+    ):
+        active = rule == st.session_state.dashboard_rule
+        status = "active" if active else "idle"
+
+        with col:
+            with st.container(
+                key=f"rulecard_{status}_{rule}"
+            ):
+                st.markdown(
+                    f"""
+                    <div class="rule-card-heading">
+                        <span>{rule_names.get(rule, rule)}</span>
+                        <span class="rule-count">
+                            {rule_counts[rule]} alerts
+                        </span>
+                    </div>
+                    <div class="rule-description">
+                        {rule_info(rule)[1]}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                st.button(
+                    "Selected" if active else "Investigate",
+                    key=f"nav_{rule}",
+                    width="stretch",
+                    type="primary" if active else "secondary",
+                    on_click=select_rule,
+                    args=(rule,),
+                )
+
+selected_rule = st.session_state.dashboard_rule
+
+st.divider()
+
+st.header(
+    f"{rule_names.get(selected_rule, selected_rule)} Investigation"
+)
+
 _, description, score_heading = rule_info(selected_rule)
+
 if description:
-    st.write(description)
+    st.write(description)
+
 
 alerts = query(
     """
@@ -455,71 +645,127 @@ if not alerts:
     st.info("No alerts were found for this rule.")
     st.stop()
 
-st.caption(f"{len(alerts)} alerts for this rule")
+st.subheader("Alert Queue")
 
-count_rules = {"fan_in", "shared_device", "high_frequency", "structuring"}
-show_start = any(alert["window_start"] is not None for alert in alerts)
-show_end = any(alert["window_end"] is not None for alert in alerts)
+st.caption(
+    f"{len(alerts)} alerts for this rule. "
+    "Select a row to investigate its supporting evidence."
+)
+
+search = st.text_input(
+    "Search alerts",
+    placeholder="Enter an alert, account, or device ID",
+    key=f"search_{selected_rule}",
+).strip()
+
+filtered_alerts = [
+    alert for alert in alerts
+    if not search
+    or search in str(alert["alert_id"])
+    or search in str(alert["subject_id"])
+]
+
+if not filtered_alerts:
+    st.info("No matching alerts were found.")
+    st.stop()
+
+count_rules = {
+    "fan_in",
+    "shared_device",
+    "high_frequency",
+    "structuring",
+}
+
+
+def display_score(score):
+    if selected_rule in count_rules:
+        return int(score)
+    elif selected_rule == "dense_group":
+        return round(float(score) * 100, 2)
+    return round(float(score), 2)
+
 
 queue_rows = []
 
-for alert in alerts:
-    score = alert["score"]
-    if selected_rule in count_rules:
-        score = int(score)
-    elif selected_rule == "dense_group":
-        score = round(float(score) * 100, 2)
-    else:
-        score = float(score)
-
+for alert in filtered_alerts:
     row = {
         "Alert ID": alert["alert_id"],
         "Subject Type": alert["subject_type"].title(),
         "Subject ID": alert["subject_id"],
-        score_heading: score,
+        score_heading: display_score(alert["score"]),
     }
 
     if selected_rule == "fan_in":
-        evidence = alert["evidence"] or {}
-        row["Window Start (UTC)"] = format_utc(evidence.get("first_ts"))
-        row["Window End (UTC)"] = format_utc(evidence.get("last_ts"))
+        item = alert["evidence"] or {}
+        row["First Transfer (UTC)"] = format_utc(
+            item.get("first_ts")
+        )
+        row["Last Transfer (UTC)"] = format_utc(
+            item.get("last_ts")
+        )
     else:
-        if show_start:
-            row["Window Start (UTC)"] = format_utc(alert["window_start"])
-        if show_end:
-            row["Window End (UTC)"] = format_utc(alert["window_end"])
+        row["Window Start (UTC)"] = format_utc(
+            alert["window_start"]
+        )
+        row["Window End (UTC)"] = format_utc(
+            alert["window_end"]
+        )
 
     queue_rows.append(row)
 
-if selected_rule == "dense_group":
-    st.caption("Connectivity is measured across the full transfer graph.")
-
-st.dataframe(queue_rows, hide_index=True)
-
-
-# Selected alert and its investigation details
-st.divider()
-st.header("Investigate an alert")
-
-alerts_by_id = {alert["alert_id"]: alert for alert in alerts}
-
-
-def alert_label(alert_id):
-    alert = alerts_by_id[alert_id]
-    return f"Alert {alert_id} - {alert['subject_type'].title()} {alert['subject_id']}"
-
-
-selected_id = st.selectbox(
-    "Choose an alert to inspect",
-    options=list(alerts_by_id),
-    format_func=alert_label,
-    key=f"inspect_{selected_rule}",
+selection = st.dataframe(
+    queue_rows,
+    hide_index=True,
+    width="stretch",
+    height=min(280, 35 * (len(queue_rows) + 1) + 3),
+    on_select="rerun",
+    selection_mode="single-row",
+    key=f"queue_{selected_rule}_{search}",
 )
-selected_alert = alerts_by_id[selected_id]
+
+selected_rows = selection.selection.rows
+
+if selected_rows and selected_rows[0] < len(filtered_alerts):
+    selected_alert = filtered_alerts[selected_rows[0]]
+else:
+    selected_alert = filtered_alerts[0]
+
 evidence = selected_alert["evidence"] or {}
 subject = selected_alert["subject_id"]
 start = selected_alert["window_start"]
 end = selected_alert["window_end"]
+
+st.divider()
+st.header("Selected Alert")
+
+score = display_score(selected_alert["score"])
+
+if selected_rule in {"rapid_cashout", "unusual_amount", "cycle"}:
+    score = f"${score:,.2f}"
+elif selected_rule == "dense_group":
+    score = f"{score:.1f}%"
+
+alert_metrics = [
+    ("Alert ID", selected_alert["alert_id"]),
+    (selected_alert["subject_type"].title() + " ID", subject),
+    (score_heading, score),
+]
+
+for col, (label, value) in zip(
+    st.columns(3), alert_metrics
+):
+    with col:
+        st.markdown(
+            f"""
+            <div class="dashboard-metric">
+                <div class="metric-label">{label}</div>
+                <div class="metric-value">{value}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+st.subheader("Why was this activity flagged?")
 
 if selected_rule == "fan_in":
     st.write(
@@ -623,3 +869,5 @@ detail_views = {
 
 if selected_rule in detail_views:
     detail_views[selected_rule](selected_alert)
+with st.expander("View Complete Alert Evidence"):
+    show_evidence(evidence, selected_rule)
