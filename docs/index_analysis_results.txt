@@ -1,0 +1,58 @@
+    tablename    |         indexname          | size_bytes | index_size 
+-----------------+----------------------------+------------+------------
+ transactions    | tx_type_ts_idx             |   12705792 | 12 MB
+ transactions    | tx_src_ts_idx              |   11821056 | 11 MB
+ transactions    | tx_dst_ts_idx              |   11526144 | 11 MB
+ account_devices | account_devices_device_idx |    1253376 | 1224 kB
+ alerts          | alerts_subject_idx         |      16384 | 16 kB
+(5 rows)
+
+ indexes_found | total_size_bytes | total_secondary_index_size 
+---------------+------------------+----------------------------
+             5 |         37322752 | 36 MB
+(1 row)
+
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=24.12..24.14 rows=5 width=30) (actual time=0.055..0.056 rows=5 loops=1)
+   Buffers: shared hit=14
+   ->  Sort  (cost=24.12..24.14 rows=5 width=30) (actual time=0.054..0.055 rows=5 loops=1)
+         Sort Key: ts DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=14
+         ->  Bitmap Heap Scan on transactions  (cost=4.46..24.06 rows=5 width=30) (actual time=0.032..0.048 rows=5 loops=1)
+               Recheck Cond: (src_account_id = 46161)
+               Heap Blocks: exact=5
+               Buffers: shared hit=11
+               ->  Bitmap Index Scan on tx_src_ts_idx  (cost=0.00..4.46 rows=5 width=0) (actual time=0.022..0.023 rows=5 loops=1)
+                     Index Cond: (src_account_id = 46161)
+                     Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=62
+ Planning Time: 0.242 ms
+ Execution Time: 0.072 ms
+(17 rows)
+
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Sort  (cost=7.93..7.94 rows=3 width=26) (actual time=0.070..0.070 rows=3 loops=1)
+   Sort Key: score DESC
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=8
+   ->  Seq Scan on alerts  (cost=0.00..7.91 rows=3 width=26) (actual time=0.036..0.059 rows=3 loops=1)
+         Filter: ((subject_type = 'account'::text) AND (subject_id = 46161))
+         Rows Removed by Filter: 191
+         Buffers: shared hit=5
+ Planning:
+   Buffers: shared hit=46
+ Planning Time: 0.097 ms
+ Execution Time: 0.074 ms
+(12 rows)
+
+   table_name    | table_size | total_index_size | total_size | index_to_table_pct 
+-----------------+------------+------------------+------------+--------------------
+ transactions    | 42 MB      | 42 MB            | 84 MB      |             101.53
+ account_devices | 4208 kB    | 3160 kB          | 7368 kB    |              75.10
+ alerts          | 72 kB      | 32 kB            | 104 kB     |              44.44
+(3 rows)
+
