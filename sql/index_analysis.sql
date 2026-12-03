@@ -1,7 +1,7 @@
 -- Supplementary physical design and index analysis, all five queries are read only.
 -- Run after loading the full dataset and creating the secondary indexes.
 
--- 1. Storage occupied by each secondary index.
+-- Storage occupied by each secondary index.
 SELECT
     tablename,
     indexname,
