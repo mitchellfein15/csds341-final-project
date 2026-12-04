@@ -32,6 +32,7 @@ Data lives in the Docker volume `risk_pg_data`. Re-running the pipeline drops th
 
 ## Setup
 
+Make sure Docker Desktop is running before starting the pipeline.
 From this directory, in PowerShell:
 
 ```powershell
@@ -40,6 +41,16 @@ python -m venv .venv
 pip install -r requirements.txt
 python -m src.pipeline
 ```
+
+On macOS or Linux, run the following commands:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m src.pipeline
+```
+
 
 On bash or zsh, activate with `source .venv/bin/activate`. The rest of the commands are the same.
 
@@ -193,6 +204,8 @@ A false positive is an alert whose account or device sits outside every planted 
 
 On the full population recorded in the case study, all 30 fraud scenarios were detected by every expected rule, with 194 alerts and no false positives. Re-running the pipeline replaces that section. The process exits with an error if any scenario is missed, any false positive is raised, or the planted pattern counts disagree with `SCENARIO_COUNTS`.
 
+These results demonstrate that our detection rules successfully identify the planted fraud scenarios under controlled conditions. However, because our synthetic population was designed around predefined fraud patterns and detection thresholds, these results do not necessarily reflect how the rules would perform on real financial transaction data.
+
 ## Indexes
 
 Primary keys answer "fetch this transaction" and "which devices did this account use?". Recent activity for one account, and the set of accounts that used one device, need the secondary indexes below.
@@ -257,7 +270,13 @@ Run it against a loaded database:
 Get-Content sql\transaction_demo.sql -Raw | docker compose exec -T db psql -U risk -d risk
 ```
 
-`ON_ERROR_STOP` is set inside the file. The two `EXECUTE check_demo` lines are the observations: `transfer_exists` and `edge_exists` should be `true, true` inside the first transaction, `false, false` after the rollback, and `true, true` after the commit.
+On macOS or Linux:
+
+```bash
+docker compose exec -T db psql -U risk -d risk < sql/transaction_demo.sql
+```
+
+`ON_ERROR_STOP` is set inside the file. The two `EXECUTE check_demo` statements show the results at each stage `transfer_exists` and `edge_exists` should be `true, true` inside the first transaction, `false, false` after the rollback, and `true, true` after the commit.
 
 ## Configuration
 
