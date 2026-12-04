@@ -211,7 +211,7 @@ def money(value):
 
 
 def identifier(value):
-    return "â" if value is None else str(value)
+    return "-" if value is None else str(value)
 
 
 def activity_name(value):
