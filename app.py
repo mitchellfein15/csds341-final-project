@@ -106,401 +106,401 @@ st.markdown("""
 
 # Each rule has a display name, an explanation, and a heading for its score
 RULES = {
-    "fan_in": (
-        "Transfers from multiple senders",
-        "Finds accounts that received qualifying transfers from several different senders in one day.",
-        "Number of Senders",
-    ),
-    "shared_device": (
-        "Device shared by multiple accounts",
-        "Finds devices used by several different accounts.",
-        "Accounts Using Device",
-    ),
-    "rapid_cashout": (
-        "Cash withdrawal after incoming transfers",
-        "Finds accounts that received transfers and then withdrew money shortly afterward.",
-        "Withdrawal Amount ($)",
-    ),
-    "high_frequency": (
-        "Frequent transactions",
-        "Finds accounts with an unusually high number of outgoing transactions in one clock hour.",
-        "Outgoing Transactions in One Hour",
-    ),
-    "unusual_amount": (
-        "Unusually large transaction",
-        "Finds transactions that are large relative to the account's typical transaction amount.",
-        "Transaction Amount ($)",
-    ),
-    "structuring": (
-        "Repeated transfers below a threshold",
-        "Finds accounts that repeatedly sent transfers within the rule's configured amount range.",
-        "Transfers in the Flagged Range",
-    ),
-    "cycle": (
-        "Circular transfers",
-        "Finds three accounts that moved similar amounts around a loop within the rule's time window.",
-        "Largest Transfer in the Cycle ($)",
-    ),
-    "dense_group": (
-        "Closely connected accounts",
-        "Finds accounts whose transfer partners also exchanged money with one another.",
-        "Transfer Partner Connectivity (%)",
-    ),
+    "fan_in": (
+        "Transfers from multiple senders",
+        "Finds accounts that received qualifying transfers from several different senders in one day.",
+        "Number of Senders",
+    ),
+    "shared_device": (
+        "Device shared by multiple accounts",
+        "Finds devices used by several different accounts.",
+        "Accounts Using Device",
+    ),
+    "rapid_cashout": (
+        "Cash withdrawal after incoming transfers",
+        "Finds accounts that received transfers and then withdrew money shortly afterward.",
+        "Withdrawal Amount ($)",
+    ),
+    "high_frequency": (
+        "Frequent transactions",
+        "Finds accounts with an unusually high number of outgoing transactions in one clock hour.",
+        "Outgoing Transactions in One Hour",
+    ),
+    "unusual_amount": (
+        "Unusually large transaction",
+        "Finds transactions that are large relative to the account's typical transaction amount.",
+        "Transaction Amount ($)",
+    ),
+    "structuring": (
+        "Repeated transfers below a threshold",
+        "Finds accounts that repeatedly sent transfers within the rule's configured amount range.",
+        "Transfers in the Flagged Range",
+    ),
+    "cycle": (
+        "Circular transfers",
+        "Finds three accounts that moved similar amounts around a loop within the rule's time window.",
+        "Largest Transfer in the Cycle ($)",
+    ),
+    "dense_group": (
+        "Closely connected accounts",
+        "Finds accounts whose transfer partners also exchanged money with one another.",
+        "Transfer Partner Connectivity (%)",
+    ),
 }
 
 EVIDENCE_LABELS = {
-    "tx_id": "Transaction ID",
-    "tx_type": "Transaction Type",
-    "tx_count": "Number of Transactions",
-    "amount": "Transaction Amount",
-    "min_amount": "Smallest Transaction Amount",
-    "max_amount": "Largest Transaction Amount",
-    "account_median": "Typical Transaction Amount (Median)",
-    "first_ts": "First Activity Time",
-    "last_ts": "Last Activity Time",
-    "distinct_sources": "Number of Senders",
-    "account_ids": "Account IDs",
-    "account_count": "Number of Accounts",
-    "cashout_tx_id": "Withdrawal Transaction ID",
-    "cashout_amount": "Withdrawal Amount",
-    "balance_after": "Balance After Withdrawal",
-    "inbound_count": "Number of Incoming Transfers",
-    "inbound_amount": "Total Amount from Incoming Transfers",
-    "window_hours": "Window Length (Hours)",
-    "degree": "Number of Transfer Partners",
-    "clustering": "Transfer Partner Connectivity",
-    "members": "Accounts in the Cycle",
-    "amounts": "Transfer Amounts in Cycle Order",
+    "tx_id": "Transaction ID",
+    "tx_type": "Transaction Type",
+    "tx_count": "Number of Transactions",
+    "amount": "Transaction Amount",
+    "min_amount": "Smallest Transaction Amount",
+    "max_amount": "Largest Transaction Amount",
+    "account_median": "Typical Transaction Amount (Median)",
+    "first_ts": "First Activity Time",
+    "last_ts": "Last Activity Time",
+    "distinct_sources": "Number of Senders",
+    "account_ids": "Account IDs",
+    "account_count": "Number of Accounts",
+    "cashout_tx_id": "Withdrawal Transaction ID",
+    "cashout_amount": "Withdrawal Amount",
+    "balance_after": "Balance After Withdrawal",
+    "inbound_count": "Number of Incoming Transfers",
+    "inbound_amount": "Total Amount from Incoming Transfers",
+    "window_hours": "Window Length (Hours)",
+    "degree": "Number of Transfer Partners",
+    "clustering": "Transfer Partner Connectivity",
+    "members": "Accounts in the Cycle",
+    "amounts": "Transfer Amounts in Cycle Order",
 }
 
 MONEY_FIELDS = {
-    "amount", "min_amount", "max_amount", "total_amount",
-    "account_median", "cashout_amount", "balance_after", "inbound_amount",
+    "amount", "min_amount", "max_amount", "total_amount",
+    "account_median", "cashout_amount", "balance_after", "inbound_amount",
 }
 
 TRANSACTION_COLUMNS = """
-    SELECT tx_id, ts, tx_type, amount, src_account_id, dst_account_id,
-           merchant_id, device_id, src_balance_before, src_balance_after,
-           dst_balance_before, dst_balance_after
-    FROM transactions
+    SELECT tx_id, ts, tx_type, amount, src_account_id, dst_account_id,
+           merchant_id, device_id, src_balance_before, src_balance_after,
+           dst_balance_before, dst_balance_after
+    FROM transactions
 """
 
 
 def query(sql, params=()):
-    with connect() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            columns = [column.name for column in cur.description]
-            return [dict(zip(columns, row)) for row in cur.fetchall()]
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            columns = [column.name for column in cur.description]
+            return [dict(zip(columns, row)) for row in cur.fetchall()]
 
 
 def format_utc(value):
-    if value is None:
-        return "Unavailable"
-    if isinstance(value, str):
-        value = datetime.fromisoformat(value)
+    if value is None:
+        return "Unavailable"
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
 
-    value = value.astimezone(timezone.utc)
-    day = f"{value:%b} {value.day}, {value.year}"
-    clock = value.strftime("%I:%M:%S %p").lstrip("0")
-    return f"{day} at {clock} UTC"
+    value = value.astimezone(timezone.utc)
+    day = f"{value:%b} {value.day}, {value.year}"
+    clock = value.strftime("%I:%M:%S %p").lstrip("0")
+    return f"{day} at {clock} UTC"
 
 
 def money(value):
-    return "Unavailable" if value is None else f"${value:,.2f}"
+    return "Unavailable" if value is None else f"${value:,.2f}"
 
 
 def identifier(value):
-    return "—" if value is None else str(value)
+    return "â" if value is None else str(value)
 
 
 def activity_name(value):
-    names = {
-        "CASH_IN": "Cash deposit",
-        "CASH_OUT": "Cash withdrawal",
-        "DEBIT": "Debit",
-        "PAYMENT": "Payment",
-        "TRANSFER": "Transfer",
-    }
-    return names.get(value, str(value))
+    names = {
+        "CASH_IN": "Cash deposit",
+        "CASH_OUT": "Cash withdrawal",
+        "DEBIT": "Debit",
+        "PAYMENT": "Payment",
+        "TRANSFER": "Transfer",
+    }
+    return names.get(value, str(value))
 
 
 def rule_info(rule):
-    return RULES.get(rule, (rule.replace("_", " ").title(), "", "Rule Score"))
+    return RULES.get(rule, (rule.replace("_", " ").title(), "", "Rule Score"))
 
 
 def show_table(rows, empty_message):
-    if rows:
-        st.dataframe(rows, hide_index=True)
-    else:
-        st.info(empty_message)
+    if rows:
+        st.dataframe(rows, hide_index=True)
+    else:
+        st.info(empty_message)
 
 
 def show_transactions(transactions, account_id, *, balances=False):
     rows = []
-    for tx in transactions:
-        outgoing = tx["src_account_id"] == account_id
-        activity = activity_name(tx["tx_type"])
+    for tx in transactions:
+        outgoing = tx["src_account_id"] == account_id
+        activity = activity_name(tx["tx_type"])
 
-        if tx["tx_type"] == "TRANSFER":
-            activity = "Outgoing transfer" if outgoing else "Incoming transfer"
+        if tx["tx_type"] == "TRANSFER":
+            activity = "Outgoing transfer" if outgoing else "Incoming transfer"
 
-        row = {
-            "Time (UTC)": format_utc(tx["ts"]),
-            "Activity": activity,
-            "From Account": identifier(tx["src_account_id"]),
-            "To Account": identifier(tx["dst_account_id"]),
-            "Amount": money(tx["amount"]),
-            "Device ID": identifier(tx["device_id"]),
-        }
+        row = {
+            "Time (UTC)": format_utc(tx["ts"]),
+            "Activity": activity,
+            "From Account": identifier(tx["src_account_id"]),
+            "To Account": identifier(tx["dst_account_id"]),
+            "Amount": money(tx["amount"]),
+            "Device ID": identifier(tx["device_id"]),
+        }
 
-        if tx["merchant_id"] is not None:
-            row["Merchant ID"] = identifier(tx["merchant_id"])
+        if tx["merchant_id"] is not None:
+            row["Merchant ID"] = identifier(tx["merchant_id"])
 
-        if balances:
-            side = "src" if outgoing else "dst"
-            row["Account Balance Before"] = money(tx[f"{side}_balance_before"])
-            row["Account Balance After"] = money(tx[f"{side}_balance_after"])
+        if balances:
+            side = "src" if outgoing else "dst"
+            row["Account Balance Before"] = money(tx[f"{side}_balance_before"])
+            row["Account Balance After"] = money(tx[f"{side}_balance_after"])
 
-        row["Transaction ID"] = identifier(tx["tx_id"])
-        rows.append(row)
+        row["Transaction ID"] = identifier(tx["tx_id"])
+        rows.append(row)
 
-    if rows:
-        st.dataframe(rows, hide_index=True, height="content")
-    else:
-        st.info("No matching transactions were found.")
+    if rows:
+        st.dataframe(rows, hide_index=True, height="content")
+    else:
+        st.info("No matching transactions were found.")
 
 
 def show_evidence(evidence, rule):
-    rows = []
-    for key, value in evidence.items():
-        label = EVIDENCE_LABELS.get(key, key.replace("_", " ").title())
+    rows = []
+    for key, value in evidence.items():
+        label = EVIDENCE_LABELS.get(key, key.replace("_", " ").title())
 
-        if key == "total_amount":
-            label = {
-                "fan_in": "Total Amount Received",
-                "structuring": "Total Amount Sent",
-            }.get(rule, "Total Transaction Amount")
+        if key == "total_amount":
+            label = {
+                "fan_in": "Total Amount Received",
+                "structuring": "Total Amount Sent",
+            }.get(rule, "Total Transaction Amount")
 
-        if value is None:
-            shown = "Unavailable"
-        elif key in MONEY_FIELDS:
-            shown = money(value)
-        elif key in ("first_ts", "last_ts"):
-            shown = format_utc(value)
-        elif key == "tx_type":
-            shown = activity_name(value)
-        elif key == "clustering":
-            shown = f"{float(value):.1%}"
-        elif key == "amounts":
-            shown = ", ".join(money(amount) for amount in value)
-        elif isinstance(value, list):
-            shown = ", ".join(str(item) for item in value)
-        else:
-            shown = str(value)
+        if value is None:
+            shown = "Unavailable"
+        elif key in MONEY_FIELDS:
+            shown = money(value)
+        elif key in ("first_ts", "last_ts"):
+            shown = format_utc(value)
+        elif key == "tx_type":
+            shown = activity_name(value)
+        elif key == "clustering":
+            shown = f"{float(value):.1%}"
+        elif key == "amounts":
+            shown = ", ".join(money(amount) for amount in value)
+        elif isinstance(value, list):
+            shown = ", ".join(str(item) for item in value)
+        else:
+            shown = str(value)
 
-        rows.append({"Evidence": label, "Value": shown})
+        rows.append({"Evidence": label, "Value": shown})
 
-    show_table(rows, "No additional evidence was recorded for this alert.")
+    show_table(rows, "No additional evidence was recorded for this alert.")
 
 
 def show_fan_in(alert):
-    account = alert["subject_id"]
-    st.subheader("Incoming transfers and cash withdrawals")
-    st.caption(
-        "Follow the money in time order. Compare the sender and device on each row. "
-        "This timeline includes all incoming transfers and withdrawals in the alert window."
-    )
+    account = alert["subject_id"]
+    st.subheader("Incoming transfers and cash withdrawals")
+    st.caption(
+        "Follow the money in time order. Compare the sender and device on each row. "
+        "This timeline includes all incoming transfers and withdrawals in the alert window."
+    )
 
-    rows = query(
-        TRANSACTION_COLUMNS + """
-        WHERE ts >= %s AND ts < %s
-          AND (
-              (tx_type = 'TRANSFER' AND dst_account_id = %s)
-              OR (tx_type = 'CASH_OUT' AND src_account_id = %s)
-          )
-        ORDER BY ts, tx_id
-        """,
-        (alert["window_start"], alert["window_end"], account, account),
-    )
-    show_transactions(rows, account, balances=True)
+    rows = query(
+        TRANSACTION_COLUMNS + """
+        WHERE ts >= %s AND ts < %s
+          AND (
+              (tx_type = 'TRANSFER' AND dst_account_id = %s)
+              OR (tx_type = 'CASH_OUT' AND src_account_id = %s)
+          )
+        ORDER BY ts, tx_id
+        """,
+        (alert["window_start"], alert["window_end"], account, account),
+    )
+    show_transactions(rows, account, balances=True)
 
 
 def show_shared_device(alert):
-    device = alert["subject_id"]
-    st.subheader(f"Accounts that used device {device}")
+    device = alert["subject_id"]
+    st.subheader(f"Accounts that used device {device}")
 
-    accounts = query(
-        """
-        SELECT account_id, use_count, first_seen, last_seen
-        FROM account_devices
-        WHERE device_id = %s
-        ORDER BY first_seen, account_id
-        """,
-        (device,),
-    )
+    accounts = query(
+        """
+        SELECT account_id, use_count, first_seen, last_seen
+        FROM account_devices
+        WHERE device_id = %s
+        ORDER BY first_seen, account_id
+        """,
+        (device,),
+    )
 
-    rows = [
-        {
-            "Account ID": identifier(row["account_id"]),
-            "Number of Uses": row["use_count"],
-            "First Used": format_utc(row["first_seen"]),
-            "Last Used": format_utc(row["last_seen"]),
-        }
-        for row in accounts
-    ]
-    show_table(rows, "No account activity was found for this device.")
+    rows = [
+        {
+            "Account ID": identifier(row["account_id"]),
+            "Number of Uses": row["use_count"],
+            "First Used": format_utc(row["first_seen"]),
+            "Last Used": format_utc(row["last_seen"]),
+        }
+        for row in accounts
+    ]
+    show_table(rows, "No account activity was found for this device.")
 
 
 def show_high_frequency(alert):
-    account = alert["subject_id"]
-    st.subheader("Outgoing transactions during the flagged hour")
+    account = alert["subject_id"]
+    st.subheader("Outgoing transactions during the flagged hour")
 
-    rows = query(
-        TRANSACTION_COLUMNS + """
-        WHERE src_account_id = %s AND ts >= %s AND ts < %s
-        ORDER BY ts, tx_id
-        """,
-        (account, alert["window_start"], alert["window_end"]),
-    )
-    show_transactions(rows, account)
+    rows = query(
+        TRANSACTION_COLUMNS + """
+        WHERE src_account_id = %s AND ts >= %s AND ts < %s
+        ORDER BY ts, tx_id
+        """,
+        (account, alert["window_start"], alert["window_end"]),
+    )
+    show_transactions(rows, account)
 
 
 def show_structuring(alert):
-    account = alert["subject_id"]
-    st.subheader("Transfers in the flagged amount range")
+    account = alert["subject_id"]
+    st.subheader("Transfers in the flagged amount range")
 
-    rows = query(
-        TRANSACTION_COLUMNS + """
-        WHERE tx_type = 'TRANSFER'
-          AND src_account_id = %s
-          AND ts >= %s AND ts < %s
-          AND amount >= (
-              SELECT param_value FROM rule_parameters
-              WHERE param_name = 'structuring_low'
-          )
-          AND amount < (
-              SELECT param_value FROM rule_parameters
-              WHERE param_name = 'structuring_high'
-          )
-        ORDER BY ts, tx_id
-        """,
-        (account, alert["window_start"], alert["window_end"]),
-    )
-    show_transactions(rows, account)
+    rows = query(
+        TRANSACTION_COLUMNS + """
+        WHERE tx_type = 'TRANSFER'
+          AND src_account_id = %s
+          AND ts >= %s AND ts < %s
+          AND amount >= (
+              SELECT param_value FROM rule_parameters
+              WHERE param_name = 'structuring_low'
+          )
+          AND amount < (
+              SELECT param_value FROM rule_parameters
+              WHERE param_name = 'structuring_high'
+          )
+        ORDER BY ts, tx_id
+        """,
+        (account, alert["window_start"], alert["window_end"]),
+    )
+    show_transactions(rows, account)
 
 
 def show_unusual_amount(alert):
-    evidence = alert["evidence"]
-    st.subheader("Flagged transaction")
+    evidence = alert["evidence"]
+    st.subheader("Flagged transaction")
 
-    amount = evidence.get("amount")
-    median = evidence.get("account_median")
-    if amount is not None and median is not None:
-        st.write(
-            f"The transaction amount was **{money(amount)}**. "
-            f"The account's median transaction amount was **{money(median)}**."
-        )
+    amount = evidence.get("amount")
+    median = evidence.get("account_median")
+    if amount is not None and median is not None:
+        st.write(
+            f"The transaction amount was **{money(amount)}**. "
+            f"The account's median transaction amount was **{money(median)}**."
+        )
 
-    rows = query(
-        TRANSACTION_COLUMNS + " WHERE tx_id = %s",
-        (evidence.get("tx_id"),),
-    )
-    show_transactions(rows, alert["subject_id"], balances=True)
+    rows = query(
+        TRANSACTION_COLUMNS + " WHERE tx_id = %s",
+        (evidence.get("tx_id"),),
+    )
+    show_transactions(rows, alert["subject_id"], balances=True)
 
 
 def show_rapid_cashout(alert):
-    account = alert["subject_id"]
-    evidence = alert["evidence"]
+    account = alert["subject_id"]
+    evidence = alert["evidence"]
 
-    st.subheader("Flagged cash withdrawal")
-    withdrawal = query(
-        TRANSACTION_COLUMNS + " WHERE tx_id = %s",
-        (evidence.get("cashout_tx_id"),),
-    )
-    show_transactions(withdrawal, account, balances=True)
+    st.subheader("Flagged cash withdrawal")
+    withdrawal = query(
+        TRANSACTION_COLUMNS + " WHERE tx_id = %s",
+        (evidence.get("cashout_tx_id"),),
+    )
+    show_transactions(withdrawal, account, balances=True)
 
-    st.subheader("Incoming transfers during the alert period")
-    st.caption("These rows show the transfers received from the start of the alert through the withdrawal.")
+    st.subheader("Incoming transfers during the alert period")
+    st.caption("These rows show the transfers received from the start of the alert through the withdrawal.")
 
-    transfers = query(
-        TRANSACTION_COLUMNS + """
-        WHERE tx_type = 'TRANSFER' AND dst_account_id = %s
-          AND ts >= %s AND ts <= %s
-        ORDER BY ts, tx_id
-        """,
-        (account, alert["window_start"], alert["window_end"]),
-    )
-    show_transactions(transfers, account)
+    transfers = query(
+        TRANSACTION_COLUMNS + """
+        WHERE tx_type = 'TRANSFER' AND dst_account_id = %s
+          AND ts >= %s AND ts <= %s
+        ORDER BY ts, tx_id
+        """,
+        (account, alert["window_start"], alert["window_end"]),
+    )
+    show_transactions(transfers, account)
 
 
 def show_cycle(alert):
-    evidence = alert["evidence"]
-    members = evidence.get("members", [])
-    amounts = evidence.get("amounts", [])
-    st.subheader("Follow the transfer cycle")
+    evidence = alert["evidence"]
+    members = evidence.get("members", [])
+    amounts = evidence.get("amounts", [])
+    st.subheader("Follow the transfer cycle")
 
-    if len(members) != 3 or len(amounts) != 3:
-        st.info("The alert does not contain the three accounts and amounts needed to display the cycle.")
-        return
+    if len(members) != 3 or len(amounts) != 3:
+        st.info("The alert does not contain the three accounts and amounts needed to display the cycle.")
+        return
 
-    rows = []
-    for index, sender in enumerate(members):
-        recipient = members[(index + 1) % len(members)]
-        rows.append({
-            "Transfer Order": index + 1,
-            "From Account": identifier(sender),
-            "To Account": identifier(recipient),
-            "Amount": money(amounts[index]),
-        })
+    rows = []
+    for index, sender in enumerate(members):
+        recipient = members[(index + 1) % len(members)]
+        rows.append({
+            "Transfer Order": index + 1,
+            "From Account": identifier(sender),
+            "To Account": identifier(recipient),
+            "Amount": money(amounts[index]),
+        })
 
-    st.write("Follow the receiving account into the next row. The final transfer returns to the starting account.")
-    st.dataframe(rows, hide_index=True)
+    st.write("Follow the receiving account into the next row. The final transfer returns to the starting account.")
+    st.dataframe(rows, hide_index=True)
 
 
 def show_dense_group(alert):
-    account = alert["subject_id"]
-    st.subheader(f"Transfer partners of account {account}")
+    account = alert["subject_id"]
+    st.subheader(f"Transfer partners of account {account}")
 
-    neighbors = query(
-        """
-        SELECT b AS partner FROM undirected_transfer WHERE a = %s
-        UNION ALL
-        SELECT a AS partner FROM undirected_transfer WHERE b = %s
-        ORDER BY partner
-        """,
-        (account, account),
-    )
-    partners = [row["partner"] for row in neighbors]
+    neighbors = query(
+        """
+        SELECT b AS partner FROM undirected_transfer WHERE a = %s
+        UNION ALL
+        SELECT a AS partner FROM undirected_transfer WHERE b = %s
+        ORDER BY partner
+        """,
+        (account, account),
+    )
+    partners = [row["partner"] for row in neighbors]
 
-    if not partners:
-        st.info("No transfer partners were found.")
-        return
+    if not partners:
+        st.info("No transfer partners were found.")
+        return
 
-    pairs = query(
-        """
-        SELECT a, b
-        FROM undirected_transfer
-        WHERE a = ANY(%s::bigint[]) AND b = ANY(%s::bigint[])
-        ORDER BY a, b
-        """,
-        (partners, partners),
-    )
+    pairs = query(
+        """
+        SELECT a, b
+        FROM undirected_transfer
+        WHERE a = ANY(%s::bigint[]) AND b = ANY(%s::bigint[])
+        ORDER BY a, b
+        """,
+        (partners, partners),
+    )
 
-    possible_pairs = len(partners) * (len(partners) - 1) // 2
-    st.write(
-        f"This account had **{len(partners)} transfer partners**. "
-        f"Transfers connected **{len(pairs)} of {possible_pairs} possible pairs** "
-        "among those partners."
-    )
-    st.write("Partner accounts: " + ", ".join(str(partner) for partner in partners))
+    possible_pairs = len(partners) * (len(partners) - 1) // 2
+    st.write(
+        f"This account had **{len(partners)} transfer partners**. "
+        f"Transfers connected **{len(pairs)} of {possible_pairs} possible pairs** "
+        "among those partners."
+    )
+    st.write("Partner accounts: " + ", ".join(str(partner) for partner in partners))
 
-    rows = [
-        {"Partner Account A": identifier(row["a"]),
-         "Partner Account B": identifier(row["b"])}
-        for row in pairs
-    ]
-    show_table(rows, "No transfers were found between the partner accounts.")
+    rows = [
+        {"Partner Account A": identifier(row["a"]),
+         "Partner Account B": identifier(row["b"])}
+        for row in pairs
+    ]
+    show_table(rows, "No transfers were found between the partner accounts.")
 
 # Dashboard overview
 stats = query("""
@@ -632,18 +632,18 @@ if description:
 
 
 alerts = query(
-    """
-    SELECT alert_id, subject_type, subject_id, score,
-           window_start, window_end, evidence
-    FROM alerts
-    WHERE rule_name = %s
-    ORDER BY score DESC, alert_id
-    """,
-    (selected_rule,),
+    """
+    SELECT alert_id, subject_type, subject_id, score,
+           window_start, window_end, evidence
+    FROM alerts
+    WHERE rule_name = %s
+    ORDER BY score DESC, alert_id
+    """,
+    (selected_rule,),
 )
 if not alerts:
-    st.info("No alerts were found for this rule.")
-    st.stop()
+    st.info("No alerts were found for this rule.")
+    st.stop()
 
 st.subheader("Alert Queue")
 
@@ -857,17 +857,17 @@ elif selected_rule == "dense_group":
     )
 
 detail_views = {
-    "fan_in": show_fan_in,
-    "shared_device": show_shared_device,
-    "high_frequency": show_high_frequency,
-    "structuring": show_structuring,
-    "unusual_amount": show_unusual_amount,
-    "rapid_cashout": show_rapid_cashout,
-    "cycle": show_cycle,
-    "dense_group": show_dense_group,
+    "fan_in": show_fan_in,
+    "shared_device": show_shared_device,
+    "high_frequency": show_high_frequency,
+    "structuring": show_structuring,
+    "unusual_amount": show_unusual_amount,
+    "rapid_cashout": show_rapid_cashout,
+    "cycle": show_cycle,
+    "dense_group": show_dense_group,
 }
 
 if selected_rule in detail_views:
-    detail_views[selected_rule](selected_alert)
+    detail_views[selected_rule](selected_alert)
 with st.expander("View Complete Alert Evidence"):
     show_evidence(evidence, selected_rule)
